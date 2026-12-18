@@ -1,0 +1,758 @@
+[
+  {
+    "id": "tab_cyberdeck",
+    "type": "tab",
+    "label": "Cyberdeck LTE Gateway",
+    "disabled": false,
+    "info": "Consulta el LilyGo, guarda historial en archivo, se anuncia como periferico, y sirve un dashboard propio desde la Pi.\n\nAjusta LILYGO_HOST mas abajo si cyberdeck-lte.local no resuelve en tu red (usa la IP directa como respaldo)."
+  },
+  {
+    "id": "n_poll_inject",
+    "type": "inject",
+    "z": "tab_cyberdeck",
+    "name": "cada 10s",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "2",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 140,
+    "y": 100,
+    "wires": [
+      [
+        "n_fetch_status"
+      ]
+    ]
+  },
+  {
+    "id": "n_fetch_status",
+    "type": "http request",
+    "z": "tab_cyberdeck",
+    "name": "GET LilyGo /status",
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "http://cyberdeck-lte.local:8080/status",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 380,
+    "y": 100,
+    "wires": [
+      [
+        "n_append_history",
+        "n_mqtt_format",
+        "n_dash_split"
+      ]
+    ]
+  },
+  {
+    "id": "n_append_history",
+    "type": "function",
+    "z": "tab_cyberdeck",
+    "name": "armar linea + timestamp",
+    "func": "if (!msg.payload || typeof msg.payload !== 'object') {\n    return null;\n}\nvar registro = msg.payload;\nregistro.ts = Date.now();\nmsg.payload = JSON.stringify(registro) + \"\\n\";\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 630,
+    "y": 100,
+    "wires": [
+      [
+        "n_write_history_file"
+      ]
+    ]
+  },
+  {
+    "id": "n_write_history_file",
+    "type": "file",
+    "z": "tab_cyberdeck",
+    "name": "cyberdeck_history.jsonl",
+    "filename": "/home/pi/cyberdeck_history.jsonl",
+    "filenameType": "str",
+    "appendNewline": false,
+    "createDir": true,
+    "overwriteFile": "false",
+    "encoding": "none",
+    "x": 880,
+    "y": 100,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "n_announce_inject",
+    "type": "inject",
+    "z": "tab_cyberdeck",
+    "name": "cada 60s",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "60",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "5",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 140,
+    "y": 180,
+    "wires": [
+      [
+        "n_build_announce"
+      ]
+    ]
+  },
+  {
+    "id": "n_build_announce",
+    "type": "function",
+    "z": "tab_cyberdeck",
+    "name": "armar POST /peripheral",
+    "func": "msg.method = 'POST';\nmsg.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };\nmsg.payload = 'name=PiZero2W&status=OK';\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 400,
+    "y": 180,
+    "wires": [
+      [
+        "n_announce_post"
+      ]
+    ]
+  },
+  {
+    "id": "n_announce_post",
+    "type": "http request",
+    "z": "tab_cyberdeck",
+    "name": "POST LilyGo /peripheral",
+    "method": "use",
+    "ret": "txt",
+    "paytoqs": "ignore",
+    "url": "http://cyberdeck-lte.local:8080/peripheral",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 650,
+    "y": 180,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "n_http_history_in",
+    "type": "http in",
+    "z": "tab_cyberdeck",
+    "name": "GET /cyberdeck/history",
+    "url": "/cyberdeck/history",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 160,
+    "y": 280,
+    "wires": [
+      [
+        "n_read_history_file"
+      ]
+    ]
+  },
+  {
+    "id": "n_read_history_file",
+    "type": "file in",
+    "z": "tab_cyberdeck",
+    "name": "leer cyberdeck_history.jsonl",
+    "filename": "/home/pi/cyberdeck_history.jsonl",
+    "filenameType": "str",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": true,
+    "encoding": "none",
+    "allProps": false,
+    "x": 430,
+    "y": 280,
+    "wires": [
+      [
+        "n_parse_history"
+      ]
+    ]
+  },
+  {
+    "id": "n_parse_history",
+    "type": "function",
+    "z": "tab_cyberdeck",
+    "name": "parsear ultimas 500 lineas",
+    "func": "var texto = (msg.payload && typeof msg.payload === \"string\") ? msg.payload : \"\";\nvar lineas = texto.split(\"\\n\").filter(function (l) { return l.trim().length > 0; });\nvar ultimas = lineas.slice(-500);\nvar registros = [];\nfor (var i = 0; i < ultimas.length; i++) {\n    try {\n        registros.push(JSON.parse(ultimas[i]));\n    } catch (e) {\n        // linea corrupta, se ignora\n    }\n}\nmsg.payload = registros;\nmsg.headers = { \"Content-Type\": \"application/json\" };\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 690,
+    "y": 280,
+    "wires": [
+      [
+        "n_http_history_out"
+      ]
+    ]
+  },
+  {
+    "id": "n_http_history_out",
+    "type": "http response",
+    "z": "tab_cyberdeck",
+    "name": "",
+    "statusCode": "200",
+    "headers": {},
+    "x": 930,
+    "y": 280,
+    "wires": []
+  },
+  {
+    "id": "n_http_live_in",
+    "type": "http in",
+    "z": "tab_cyberdeck",
+    "name": "GET /cyberdeck/live",
+    "url": "/cyberdeck/live",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 150,
+    "y": 360,
+    "wires": [
+      [
+        "n_fetch_live"
+      ]
+    ]
+  },
+  {
+    "id": "n_fetch_live",
+    "type": "http request",
+    "z": "tab_cyberdeck",
+    "name": "GET LilyGo /status",
+    "method": "GET",
+    "ret": "obj",
+    "paytoqs": "ignore",
+    "url": "http://cyberdeck-lte.local:8080/status",
+    "tls": "",
+    "persist": false,
+    "proxy": "",
+    "insecureHTTPParser": false,
+    "authType": "",
+    "senderr": false,
+    "headers": [],
+    "x": 390,
+    "y": 360,
+    "wires": [
+      [
+        "n_http_live_out"
+      ]
+    ]
+  },
+  {
+    "id": "n_http_live_out",
+    "type": "http response",
+    "z": "tab_cyberdeck",
+    "name": "",
+    "statusCode": "200",
+    "headers": {},
+    "x": 630,
+    "y": 360,
+    "wires": []
+  },
+  {
+    "id": "n_http_dash_in",
+    "type": "http in",
+    "z": "tab_cyberdeck",
+    "name": "GET /cyberdeck",
+    "url": "/cyberdeck",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 140,
+    "y": 460,
+    "wires": [
+      [
+        "n_dash_template"
+      ]
+    ]
+  },
+  {
+    "id": "n_dash_template",
+    "type": "template",
+    "z": "tab_cyberdeck",
+    "name": "Dashboard HTML",
+    "field": "payload",
+    "fieldType": "msg",
+    "format": "html",
+    "syntax": "plain",
+    "template": "<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Cyberdeck Server</title><style>\n:root{--bg:#0a0e14;--panel:#111722;--accent:#39ff88;--accent2:#39c2ff;--danger:#ff5566;--text:#c9d6e3;--dim:#5a6b7d}\n*{box-sizing:border-box}body{background:var(--bg);color:var(--text);font-family:'Courier New',monospace;margin:0;padding:20px;max-width:1400px;margin:0 auto}\nh1{color:var(--accent);font-size:1.4em;letter-spacing:2px;margin:0 0 4px}\n.sub{color:var(--dim);font-size:.85em;margin-bottom:18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}\n.pulse{width:8px;height:8px;border-radius:50%;background:var(--accent);animation:pulse 2s infinite}\n@keyframes pulse{0%{opacity:1}50%{opacity:.25}100%{opacity:1}}\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-bottom:14px}\n.card{background:var(--panel);border:1px solid #1e2733;border-radius:8px;padding:14px}\n.card h2{font-size:.8em;color:var(--accent2);margin:0 0 10px;text-transform:uppercase;letter-spacing:1px;border-bottom:1px solid #1e2733;padding-bottom:6px}\n.row{display:flex;justify-content:space-between;font-size:.88em;padding:3px 0}\n.row span:first-child{color:var(--dim)}\n.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}\n.ok{background:var(--accent);box-shadow:0 0 6px var(--accent)}\n.fail{background:var(--danger);box-shadow:0 0 6px var(--danger)}\n.bar-bg{background:#1e2733;border-radius:4px;height:6px;overflow:hidden;margin-top:4px}\n.bar-fill{background:var(--accent);height:100%;transition:width .4s ease}\na{color:var(--accent2)}\n.chart-card{background:var(--panel);border:1px solid #1e2733;border-radius:8px;padding:14px;margin-bottom:12px}\n.chart-card h2{font-size:.8em;color:var(--accent2);margin:0 0 8px;text-transform:uppercase;letter-spacing:1px}\ncanvas{display:block;width:100%}\n.charts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px}\ntable{width:100%;border-collapse:collapse;font-size:.85em}\nth{text-align:left;color:var(--dim);font-weight:normal;padding:4px 8px;border-bottom:1px solid #1e2733}\ntd{padding:4px 8px;border-bottom:1px solid #1e2733}\n.footer{text-align:center;color:var(--dim);font-size:.72em;margin-top:20px}\n.badge{font-size:.72em;color:var(--dim);background:#0d131c;border:1px solid #1e2733;border-radius:4px;padding:2px 8px}\n</style></head><body>\n<h1>&#9670; CYBERDECK SERVER &mdash; vista de escritorio (Pi)</h1>\n<div class=\"sub\"><span class=\"pulse\"></span><span id=\"conn\">conectando...</span><span class=\"badge\" id=\"nreg\">0 registros</span><span class=\"badge\" id=\"desde\">--</span></div>\n\n<div class=\"grid\">\n<div class=\"card\"><h2>LTE</h2>\n<div class=\"row\"><span><span class=\"dot\" id=\"d-lte\"></span>Registrado</span><span id=\"v-lte\">--</span></div>\n<div class=\"row\"><span><span class=\"dot\" id=\"d-inet\"></span>Internet real</span><span id=\"v-inet\">--</span></div>\n<div class=\"row\"><span>Operador</span><span id=\"v-op\">--</span></div>\n<div class=\"row\"><span>IP</span><span id=\"v-ip\">--</span></div>\n<div class=\"row\"><span>Senal (CSQ)</span><span id=\"v-csq\">--</span></div>\n<div class=\"bar-bg\"><div class=\"bar-fill\" id=\"b-csq\" style=\"width:0%\"></div></div></div>\n\n<div class=\"card\"><h2>GPS</h2>\n<div class=\"row\"><span><span class=\"dot\" id=\"d-gps\"></span>Fix</span><span id=\"v-gps\">--</span></div>\n<div class=\"row\"><span>Satelites</span><span id=\"v-sats\">--</span></div>\n<div class=\"row\"><span>Altitud</span><span id=\"v-alt\">--</span></div>\n<div class=\"row\"><span>Coords</span><span id=\"v-coords\">--</span></div>\n<div class=\"row\"><span>Hora GPS</span><span id=\"v-gpshora\">--</span></div>\n<div class=\"row\"><a id=\"v-maps\" href=\"#\" target=\"_blank\">Ver en Google Maps &rarr;</a></div></div>\n\n<div class=\"card\"><h2>Alimentacion</h2>\n<div class=\"row\"><span>Bateria</span><span id=\"v-bat\">--</span></div>\n<div class=\"bar-bg\"><div class=\"bar-fill\" id=\"b-bat\" style=\"width:0%\"></div></div>\n<div class=\"row\" style=\"margin-top:6px\"><span>Solar</span><span id=\"v-sol\">--</span></div></div>\n\n<div class=\"card\"><h2>Identidad del modem</h2>\n<div class=\"row\"><span><span class=\"dot\" id=\"d-sim\"></span>SIM</span><span id=\"v-sim\">--</span></div>\n<div class=\"row\"><span>ICCID</span><span id=\"v-iccid\" style=\"font-size:.8em\">--</span></div>\n<div class=\"row\"><span>IMEI</span><span id=\"v-imei\" style=\"font-size:.8em\">--</span></div>\n<div class=\"row\"><span>Resets del LilyGo</span><span id=\"v-resets\">--</span></div>\n<div class=\"row\"><span>Uptime del LilyGo</span><span id=\"v-uptime\">--</span></div></div>\n\n<div class=\"card\"><h2>Conectividad</h2>\n<div class=\"row\"><span>AP CyberdeckLTE</span><span id=\"v-ap\">--</span></div>\n<div class=\"row\"><span><span class=\"dot\" id=\"d-sta\"></span>Red de casa</span><span id=\"v-staip\">--</span></div>\n<div class=\"row\"><span>mDNS</span><span id=\"v-mdns\">--</span></div></div>\n\n<div class=\"card\"><h2>Perif\u00e9ricos</h2>\n<div id=\"v-perif\" style=\"font-size:.85em;color:var(--dim)\">Ninguno reportado.</div></div>\n</div>\n\n<div class=\"charts-grid\">\n<div class=\"chart-card\"><h2>Bateria (V) &mdash; historial completo</h2><canvas id=\"c-bat\" height=\"90\"></canvas></div>\n<div class=\"chart-card\"><h2>Senal CSQ (0-31) &mdash; historial completo</h2><canvas id=\"c-csq\" height=\"90\"></canvas></div>\n<div class=\"chart-card\"><h2>Satelites GPS &mdash; historial completo</h2><canvas id=\"c-sats\" height=\"90\"></canvas></div>\n<div class=\"chart-card\"><h2>Resets acumulados del LilyGo</h2><canvas id=\"c-resets\" height=\"90\"></canvas></div>\n</div>\n\n<div class=\"footer\">Cyberdeck Server corriendo en la Pi &mdash; historial persistente independiente del firmware del LilyGo</div>\n\n<script>\nfunction fmtUptime(s){\n  var d=Math.floor(s/86400), h=Math.floor((s%86400)/3600), m=Math.floor((s%3600)/60);\n  var out='';\n  if(d>0) out+=d+'d ';\n  out+=h+'h '+m+'m';\n  return out;\n}\nfunction draw(id,arr,min,max,color){\n  var c=document.getElementById(id);\n  c.width=c.clientWidth;\n  var ctx=c.getContext('2d');\n  ctx.clearRect(0,0,c.width,c.height);\n  if(arr.length<2)return;\n  ctx.strokeStyle=color||'#39ff88';ctx.lineWidth=1.5;ctx.beginPath();\n  arr.forEach(function(v,i){\n    var x=i/(arr.length-1)*c.width;\n    var y=c.height-((v-min)/(max-min||1))*c.height;\n    y=Math.max(2,Math.min(c.height-2,y));\n    if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);\n  });\n  ctx.stroke();\n}\nfunction cargarVivo(){\n  fetch('/cyberdeck/live').then(r=>r.json()).then(d=>{\n    document.getElementById('conn').textContent='en linea';\n    document.getElementById('v-lte').textContent=d.lte?'conectado':'desconectado';\n    document.getElementById('d-lte').className='dot '+(d.lte?'ok':'fail');\n    document.getElementById('v-inet').textContent=d.internet_ok?'SI':'NO';\n    document.getElementById('d-inet').className='dot '+(d.internet_ok?'ok':'fail');\n    document.getElementById('v-op').textContent=d.operador||'--';\n    document.getElementById('v-ip').textContent=d.ip||'--';\n    document.getElementById('v-csq').textContent=d.csq+'/31';\n    document.getElementById('b-csq').style.width=Math.min(100,d.csq/31*100)+'%';\n    document.getElementById('v-gps').textContent=d.gps_fix?'SI':'buscando...';\n    document.getElementById('d-gps').className='dot '+(d.gps_fix?'ok':'fail');\n    document.getElementById('v-sats').textContent=d.sats;\n    document.getElementById('v-alt').textContent=d.alt?d.alt.toFixed(1)+' m':'--';\n    document.getElementById('v-coords').textContent=d.lat.toFixed(5)+', '+d.lon.toFixed(5);\n    document.getElementById('v-gpshora').textContent=d.gps_hora||'--';\n    document.getElementById('v-maps').href='https://maps.google.com/?q='+d.lat+','+d.lon;\n    document.getElementById('v-bat').textContent=d.bateria_v.toFixed(2)+' V';\n    var pct=Math.max(0,Math.min(100,(d.bateria_v-3.3)/(4.2-3.3)*100));\n    document.getElementById('b-bat').style.width=pct+'%';\n    document.getElementById('v-sol').textContent=d.solar_v.toFixed(2)+' V';\n    document.getElementById('v-sim').textContent=d.sim_lista?'lista':'error';\n    document.getElementById('d-sim').className='dot '+(d.sim_lista?'ok':'fail');\n    document.getElementById('v-iccid').textContent=d.iccid||'--';\n    document.getElementById('v-imei').textContent=d.imei||'--';\n    document.getElementById('v-resets').textContent=d.resets;\n    document.getElementById('v-uptime').textContent=fmtUptime(d.uptime_s);\n    document.getElementById('v-ap').textContent=(d.dispositivos_ap||0)+' dispositivo(s)';\n    document.getElementById('v-staip').textContent=d.sta_ip||'--';\n    document.getElementById('d-sta').className='dot '+(d.sta_conectado?'ok':'fail');\n    document.getElementById('v-mdns').textContent=d.mdns?('http://'+d.mdns+':8080'):'--';\n    var pl=document.getElementById('v-perif');\n    if(d.perifericos&&d.perifericos.length>0){\n      var html='<table><tr><th>Nombre</th><th>Estado</th><th>Ultimo aviso</th></tr>';\n      d.perifericos.forEach(function(p){\n        html+='<tr><td><span class=\"dot '+(p.online?'ok':'fail')+'\"></span>'+p.nombre+'</td><td>'+p.estado+'</td><td>hace '+p.hace_s+'s</td></tr>';\n      });\n      html+='</table>';\n      pl.innerHTML=html;\n    } else { pl.textContent='Ninguno reportado.'; }\n  }).catch(e=>{document.getElementById('conn').textContent='sin respuesta';});\n}\nfunction cargarHistorial(){\n  fetch('/cyberdeck/history').then(r=>r.json()).then(h=>{\n    document.getElementById('nreg').textContent=h.length+' registros';\n    if(h.length>0){\n      var primero=new Date(h[0].ts);\n      document.getElementById('desde').textContent='desde '+primero.toLocaleString();\n    }\n    draw('c-bat',h.map(x=>x.bateria_v),3.3,4.3,'#39ff88');\n    draw('c-csq',h.map(x=>x.csq),0,31,'#39c2ff');\n    draw('c-sats',h.map(x=>x.sats),0,12,'#39ff88');\n    draw('c-resets',h.map(x=>x.resets),0,Math.max(1,Math.max(...h.map(x=>x.resets))),'#ff5566');\n  }).catch(e=>{});\n}\nsetInterval(cargarVivo,10000);cargarVivo();\nsetInterval(cargarHistorial,30000);cargarHistorial();\n</script></body></html>",
+    "output": "str",
+    "x": 380,
+    "y": 460,
+    "wires": [
+      [
+        "n_http_dash_out"
+      ]
+    ]
+  },
+  {
+    "id": "n_http_dash_out",
+    "type": "http response",
+    "z": "tab_cyberdeck",
+    "name": "",
+    "statusCode": "200",
+    "headers": {
+      "cache-control": "no-store, no-cache, must-revalidate"
+    },
+    "x": 620,
+    "y": 460,
+    "wires": []
+  },
+  {
+    "id": "n_http_sketch_in",
+    "type": "http in",
+    "z": "tab_cyberdeck",
+    "name": "POST /cyberdeck/sketch",
+    "url": "/cyberdeck/sketch",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 150,
+    "y": 560,
+    "wires": [
+      [
+        "n_write_sketch_file"
+      ]
+    ]
+  },
+  {
+    "id": "n_write_sketch_file",
+    "type": "file",
+    "z": "tab_cyberdeck",
+    "name": "guardar sketch (sobrescribe)",
+    "filename": "/home/pi/cyberdeck_lte_gateway/cyberdeck_lte_gateway.ino",
+    "filenameType": "str",
+    "appendNewline": false,
+    "createDir": true,
+    "overwriteFile": "true",
+    "encoding": "none",
+    "x": 420,
+    "y": 560,
+    "wires": [
+      [
+        "n_sketch_saved_resp"
+      ]
+    ]
+  },
+  {
+    "id": "n_sketch_saved_resp",
+    "type": "function",
+    "z": "tab_cyberdeck",
+    "name": "armar respuesta",
+    "func": "msg.payload = 'Sketch guardado en la Pi. Ahora visita /cyberdeck/flash para compilar y subir.';\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 670,
+    "y": 560,
+    "wires": [
+      [
+        "n_http_sketch_out"
+      ]
+    ]
+  },
+  {
+    "id": "n_http_sketch_out",
+    "type": "http response",
+    "z": "tab_cyberdeck",
+    "name": "",
+    "statusCode": "200",
+    "headers": {},
+    "x": 900,
+    "y": 560,
+    "wires": []
+  },
+  {
+    "id": "n_http_flash_in",
+    "type": "http in",
+    "z": "tab_cyberdeck",
+    "name": "GET /cyberdeck/flash",
+    "url": "/cyberdeck/flash",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "x": 140,
+    "y": 640,
+    "wires": [
+      [
+        "n_exec_flash"
+      ]
+    ]
+  },
+  {
+    "id": "n_exec_flash",
+    "type": "exec",
+    "z": "tab_cyberdeck",
+    "command": "arduino-cli compile --fqbn esp32:esp32:esp32wrover /home/pi/cyberdeck_lte_gateway && arduino-cli upload -p cyberdeck-lte.local --fqbn esp32:esp32:esp32wrover --upload-field password=CAMBIAR_API_KEY /home/pi/cyberdeck_lte_gateway",
+    "addpay": "",
+    "append": "",
+    "useSpawn": "false",
+    "timer": "180",
+    "winHide": false,
+    "oldrc": false,
+    "name": "compilar + subir OTA",
+    "x": 420,
+    "y": 640,
+    "wires": [
+      [
+        "n_flash_result"
+      ],
+      [
+        "n_flash_result"
+      ],
+      []
+    ]
+  },
+  {
+    "id": "n_flash_result",
+    "type": "function",
+    "z": "tab_cyberdeck",
+    "name": "combinar salida",
+    "func": "var texto = '';\nif (typeof msg.payload === 'string') texto += msg.payload;\nif (msg.rc !== undefined) texto += '\\n\\n[codigo de salida: ' + JSON.stringify(msg.rc) + ']';\nmsg.payload = texto || '(sin salida)';\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 680,
+    "y": 640,
+    "wires": [
+      [
+        "n_http_flash_out"
+      ]
+    ]
+  },
+  {
+    "id": "n_http_flash_out",
+    "type": "http response",
+    "z": "tab_cyberdeck",
+    "name": "",
+    "statusCode": "200",
+    "headers": {
+      "content-type": "text/plain"
+    },
+    "x": 900,
+    "y": 640,
+    "wires": []
+  },
+  {
+    "id": "mqtt_broker_cyberdeck",
+    "type": "mqtt-broker",
+    "name": "Mosquitto local",
+    "broker": "localhost",
+    "port": "1883",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": false,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true
+  },
+  {
+    "id": "n_mqtt_format",
+    "type": "function",
+    "z": "tab_cyberdeck",
+    "name": "armar payload MQTT",
+    "func": "msg.topic = 'cyberdeck/lilygo/status';\nmsg.payload = JSON.stringify(msg.payload);\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 660,
+    "y": 140,
+    "wires": [
+      [
+        "n_mqtt_out"
+      ]
+    ]
+  },
+  {
+    "id": "n_mqtt_out",
+    "type": "mqtt out",
+    "z": "tab_cyberdeck",
+    "name": "publicar cyberdeck/lilygo/status",
+    "topic": "",
+    "qos": "0",
+    "retain": "true",
+    "broker": "mqtt_broker_cyberdeck",
+    "x": 930,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "ui_base_cyberdeck",
+    "type": "ui_base",
+    "theme": "theme-light",
+    "site": {
+      "name": "Cyberdeck Dashboard",
+      "hideToolbar": "false",
+      "allowSwipe": "false",
+      "lockMenu": "false",
+      "allowTempTheme": "true",
+      "dateFormat": "DD/MM/YYYY",
+      "sizes": {
+        "sx": 48,
+        "sy": 48,
+        "gx": 6,
+        "gy": 6,
+        "cx": 6,
+        "cy": 6,
+        "px": 0,
+        "py": 0
+      }
+    }
+  },
+  {
+    "id": "dash_tab_cyberdeck",
+    "type": "ui_tab",
+    "name": "Cyberdeck",
+    "icon": "dashboard",
+    "order": 1
+  },
+  {
+    "id": "dash_group_lte",
+    "type": "ui_group",
+    "name": "LTE y Red",
+    "tab": "dash_tab_cyberdeck",
+    "order": 1,
+    "disp": true,
+    "width": "6"
+  },
+  {
+    "id": "dash_group_gps",
+    "type": "ui_group",
+    "name": "GPS y Bateria",
+    "tab": "dash_tab_cyberdeck",
+    "order": 2,
+    "disp": true,
+    "width": "6"
+  },
+  {
+    "id": "dash_group_historial",
+    "type": "ui_group",
+    "name": "Historial",
+    "tab": "dash_tab_cyberdeck",
+    "order": 3,
+    "disp": true,
+    "width": "12"
+  },
+  {
+    "id": "n_dash_split",
+    "type": "function",
+    "z": "tab_cyberdeck",
+    "name": "preparar valores dashboard",
+    "func": "var d = msg.payload;\nreturn [\n  {payload: d.csq},\n  {payload: d.bateria_v},\n  {payload: d.lte ? 'Conectado' : 'Desconectado'},\n  {payload: d.internet_ok ? 'SI' : 'NO'},\n  {payload: d.sats},\n  {payload: {lat: d.lat, lon: d.lon}}\n];",
+    "outputs": 6,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 660,
+    "y": 220,
+    "wires": [
+      [
+        "dash_gauge_csq"
+      ],
+      [
+        "dash_gauge_bat"
+      ],
+      [
+        "dash_text_lte"
+      ],
+      [
+        "dash_text_internet"
+      ],
+      [
+        "dash_text_sats"
+      ],
+      [
+        "dash_map_gps"
+      ]
+    ]
+  },
+  {
+    "id": "dash_gauge_csq",
+    "type": "ui_gauge",
+    "z": "tab_cyberdeck",
+    "name": "Senal CSQ",
+    "group": "dash_group_lte",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "gtype": "gage",
+    "title": "CSQ",
+    "label": "de 31",
+    "format": "{{value}}",
+    "min": 0,
+    "max": "31",
+    "colors": [
+      "#ff5566",
+      "#f7b955",
+      "#39ff88"
+    ],
+    "seg1": "10",
+    "seg2": "20",
+    "x": 900,
+    "y": 180,
+    "wires": []
+  },
+  {
+    "id": "dash_gauge_bat",
+    "type": "ui_gauge",
+    "z": "tab_cyberdeck",
+    "name": "Bateria",
+    "group": "dash_group_gps",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "gtype": "gage",
+    "title": "Bateria",
+    "label": "V",
+    "format": "{{value}}",
+    "min": "3.3",
+    "max": "4.3",
+    "colors": [
+      "#ff5566",
+      "#f7b955",
+      "#39ff88"
+    ],
+    "seg1": "3.5",
+    "seg2": "3.9",
+    "x": 900,
+    "y": 220,
+    "wires": []
+  },
+  {
+    "id": "dash_text_lte",
+    "type": "ui_text",
+    "z": "tab_cyberdeck",
+    "group": "dash_group_lte",
+    "order": 2,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Estado LTE",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "x": 900,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "dash_text_internet",
+    "type": "ui_text",
+    "z": "tab_cyberdeck",
+    "group": "dash_group_lte",
+    "order": 3,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Internet real",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "x": 900,
+    "y": 300,
+    "wires": []
+  },
+  {
+    "id": "dash_text_sats",
+    "type": "ui_text",
+    "z": "tab_cyberdeck",
+    "group": "dash_group_gps",
+    "order": 2,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Satelites GPS",
+    "format": "{{msg.payload}}",
+    "layout": "row-spread",
+    "x": 900,
+    "y": 340,
+    "wires": []
+  },
+  {
+    "id": "dash_map_gps",
+    "type": "ui_text",
+    "z": "tab_cyberdeck",
+    "group": "dash_group_gps",
+    "order": 3,
+    "width": 0,
+    "height": 0,
+    "name": "",
+    "label": "Coordenadas",
+    "format": "{{msg.payload.lat}}, {{msg.payload.lon}}",
+    "layout": "row-spread",
+    "x": 900,
+    "y": 380,
+    "wires": []
+  },
+  {
+    "id": "dash_chart_bat",
+    "type": "ui_chart",
+    "z": "tab_cyberdeck",
+    "name": "Historial bateria",
+    "group": "dash_group_historial",
+    "order": 1,
+    "width": 0,
+    "height": 0,
+    "label": "Bateria (V)",
+    "chartType": "line",
+    "legend": "false",
+    "xformat": "auto",
+    "interpolate": "linear",
+    "nodata": "",
+    "dot": false,
+    "ymin": "3.3",
+    "ymax": "4.3",
+    "removeOlder": "1",
+    "removeOlderPoints": "500",
+    "removeOlderUnit": "3600",
+    "cutout": 0,
+    "useOneColor": false,
+    "useUTC": false,
+    "x": 900,
+    "y": 440,
+    "wires": [
+      []
+    ]
+  }
+]
